@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent template. Copy to ~/Library/LaunchAgents/<your-label>.plist,
+  edit the paths + label, then:
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<your-label>.plist
+  Put the same label in menubar/label.local so the menu-bar control targets it.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.local.discord-agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/node</string>
+        <string>/ABSOLUTE/PATH/TO/discord-agent/dist/daemon/index.js</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/ABSOLUTE/PATH/TO/discord-agent</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>/Users/YOU</string>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/ABSOLUTE/PATH/TO/discord-agent/biblo.daemon.log</string>
+    <key>StandardErrorPath</key>
+    <string>/ABSOLUTE/PATH/TO/discord-agent/biblo.daemon.log</string>
+</dict>
+</plist>

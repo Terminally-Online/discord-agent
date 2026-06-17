@@ -1,0 +1,26 @@
+node_modules/
+dist/
+
+# Secrets
+.env
+
+# Local config & data (your real deployment — never commit)
+config.json
+people.json
+learning.jsonl
+memory.jsonl
+watermarks.json
+*.local.json
+menubar/label.local
+
+# Logs
+audit.log
+biblo.daemon.log
+
+# Whisper model (download separately — see README)
+models/
+
+# Scratch audio
+*.aiff
+*.pcm
+*.wav

@@ -1,0 +1,20 @@
+{
+  "people": [
+    {
+      "id": "111111111111111111",
+      "name": "Alice",
+      "aliases": ["alice", "al"],
+      "role": "Founder",
+      "team": "core",
+      "notes": "Right-click a user in Discord (Developer Mode on) -> Copy User ID to fill this in."
+    },
+    {
+      "id": "222222222222222222",
+      "name": "Bob",
+      "aliases": ["bob"],
+      "role": "Engineer",
+      "team": "core",
+      "notes": ""
+    }
+  ]
+}

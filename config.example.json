@@ -1,0 +1,75 @@
+{
+  "channels": {
+    "mode": "all",
+    "allowlist": []
+  },
+  "mentions": {
+    "allowEveryone": false,
+    "allowRoles": true
+  },
+  "write": {
+    "allowEdit": true,
+    "allowDelete": true,
+    "allowReactions": true,
+    "allowPins": true,
+    "allowDM": true,
+    "allowThreads": true
+  },
+  "readHistoryLimit": 50,
+  "daemon": {
+    "agentName": "Aria",
+    "context": "",
+    "respondModel": "claude-opus-4-8",
+    "classifier": {
+      "provider": "ollama",
+      "model": "llama3.2:3b",
+      "endpoint": "http://127.0.0.1:11434"
+    },
+    "contextMessages": 18,
+    "ambientChannels": ["*"],
+    "ambient": {
+      "perChannelCooldownMs": 6000,
+      "maxResponsesPerChannelPerHour": 100,
+      "minConfidence": 0.75
+    },
+    "learning": {
+      "enabled": true,
+      "embedModel": "nomic-embed-text",
+      "k": 8,
+      "alpha": 0.25,
+      "outcomeWindowMs": 300000,
+      "positiveEmojis": ["👍", "🔥", "❤️", "😂", "💯", "🙏", "✅", "🫡", "👏", "😮", "🙌"],
+      "negativeEmojis": ["👎", "🙄", "😒", "🤐", "🚫", "💤", "🥱"]
+    },
+    "memory": {
+      "enabled": true,
+      "recallK": 6
+    },
+    "brainTools": ["WebSearch", "WebFetch", "Read"],
+    "conversationWindowMs": 300000,
+    "inherit": {
+      "enabled": true,
+      "settingSources": ["user", "project", "local"],
+      "disallowedToolPatterns": ["mcp__discord__*"]
+    },
+    "initiative": {
+      "enabled": true,
+      "intervalMs": 240000,
+      "freshnessWindowMs": 1800000,
+      "maxPerSweep": 3
+    },
+    "voice": {
+      "whisperBin": "/opt/homebrew/bin/whisper-cli",
+      "ffmpegBin": "/opt/homebrew/bin/ffmpeg",
+      "model": "models/ggml-base.en.bin",
+      "minUtteranceMs": 800,
+      "silenceMs": 1200,
+      "allowedChannels": ["voice-room"],
+      "autoJoin": true,
+      "chimeCooldownMs": 90000,
+      "chimeMinConfidence": 0.8,
+      "notesChannel": "meeting-notes",
+      "vocabHint": "Team meeting. Names and project terms that may come up: (list your people, products, and jargon here so transcription gets them right)."
+    }
+  }
+}
