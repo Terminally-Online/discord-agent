@@ -8,7 +8,8 @@ import { ambientConfidence } from "./classifier.js";
 import { respondAsBiblo } from "./brain.js";
 import type { ToolContext } from "./tools.js";
 import { FeedbackTracker, LearningStore } from "./learning.js";
-import type { MemoryStore } from "./memory.js";
+import { PersonaStore, classifyPerson } from "../persona.js";
+import { resolvePerson } from "../registry.js";
 import type { VoiceManager } from "./voice.js";
 import { collectImageFiles } from "./images.js";
 
@@ -37,15 +38,24 @@ export class Router {
   private wrapping = false;
   private joining = false;
   private chiming = false;
+  private profiling = false;
   private lastMeetingLineCount = 0;
   private lastChimeAt = 0;
+
+  // Rolling buffer of each person's recent messages, fed to the periodic
+  // profiling pass. Keyed by user ID; trimmed to the last N lines per person.
+  private readonly recentByUser = new Map<
+    string,
+    { name: string; lines: string[]; lastProfiledCount: number; total: number }
+  >();
+  private static readonly USER_BUFFER = 40;
 
   constructor(
     private readonly client: Client,
     private readonly guildName: string,
     private readonly store: LearningStore,
     private readonly feedback: FeedbackTracker,
-    private readonly memory: MemoryStore,
+    private readonly persona: PersonaStore,
     private readonly voice: VoiceManager,
   ) {}
 
@@ -64,6 +74,8 @@ export class Router {
     }
     if (message.author.bot) return;
     if (!message.content && message.attachments.size === 0) return;
+
+    this.observe(message);
 
     const refId = message.reference?.messageId;
     if (refId && this.feedback.hasPending(refId)) {
@@ -365,8 +377,8 @@ export class Router {
           "you are silently listening to a LIVE voice meeting and may have something worth adding right now. You CANNOT speak with voice — only text. Post ONE short message into the call's text chat with the reply tool: answer a question that's hanging, correct a clear factual error, surface info they're missing, or ask a brief clarifying question if you've lost the thread. If there's nothing genuinely useful to add, skip — do not chime in just to be present.",
         transcript: "",
         latest: `Live meeting transcript so far:\n\n${transcript}`,
-        memory: this.memory,
-        recalled: [],
+        persona: this.persona,
+        personas: [],
         extraTools: config.daemon.brainTools,
         inherit: config.daemon.inherit,
         imagePaths: [],
@@ -417,8 +429,8 @@ Categorize carefully — this is where it's easy to get wrong:
 The transcript is auto-generated and may garble names, company names, or jargon — don't overstate confidence on mangled proper nouns, and don't invent detail that isn't there. Clean and tight, no filler.`,
       transcript: "",
       latest: `[voice call ended] Full meeting transcript:\n\n${transcript}`,
-      memory: this.memory,
-      recalled: [],
+      persona: this.persona,
+      personas: [],
       extraTools: config.daemon.brainTools,
       inherit: config.daemon.inherit,
       imagePaths: [],
@@ -501,6 +513,79 @@ The transcript is auto-generated and may garble names, company names, or jargon 
     if (acted > 0) audit("daemon.sweep", "ok", { acted });
   }
 
+  // Append a human message to the speaker's rolling buffer for the profiling
+  // pass. Cheap and bounded — we never refetch history.
+  private observe(message: Message): void {
+    const content = message.content?.trim();
+    if (!content) return;
+    const id = message.author.id;
+    const name = message.member?.displayName ?? message.author.username;
+    const entry =
+      this.recentByUser.get(id) ?? { name, lines: [], lastProfiledCount: 0, total: 0 };
+    entry.name = name;
+    entry.lines.push(content);
+    entry.total += 1;
+    if (entry.lines.length > Router.USER_BUFFER) {
+      entry.lines.splice(0, entry.lines.length - Router.USER_BUFFER);
+    }
+    this.recentByUser.set(id, entry);
+  }
+
+  // Periodic profiling pass: (re)classify individuals who have said enough new
+  // things since we last looked. Runs on the local model, merges into the
+  // persona store. Skips people not in the curated registry so we only profile
+  // known teammates.
+  async runProfiling(): Promise<void> {
+    const config = loadConfig();
+    const cfg = config.daemon.persona;
+    if (!cfg.enabled || this.profiling) return;
+    this.profiling = true;
+    let profiled = 0;
+    try {
+      for (const [id, entry] of this.recentByUser) {
+        if (profiled >= cfg.maxPerRun) break;
+        if (entry.total - entry.lastProfiledCount < cfg.minNewMessages) continue;
+        if (!resolvePerson(id)) continue;
+        try {
+          const patch = await classifyPerson({
+            endpoint: config.daemon.classifier.endpoint,
+            model: config.daemon.classifier.model,
+            agentName: config.daemon.agentName,
+            personName: entry.name,
+            existing: this.persona.get(id),
+            messages: entry.lines.join("\n"),
+          });
+          if (patch) {
+            this.persona.merge(id, patch);
+            profiled++;
+          }
+          entry.lastProfiledCount = entry.total;
+        } catch (err) {
+          audit("persona.profile", "error", {
+            person: entry.name,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } finally {
+      this.profiling = false;
+    }
+    if (profiled > 0) audit("persona.profile", "ok", { profiled });
+  }
+
+  // Personas to inject for a response: the speaker plus anyone they @-mentioned
+  // (resolvable to a known person).
+  private personasFor(message: Message, speaker: string): string[] {
+    const targets: Array<{ id: string; name?: string }> = [
+      { id: message.author.id, name: speaker },
+    ];
+    for (const user of message.mentions.users.values()) {
+      if (user.id === this.client.user?.id) continue;
+      targets.push({ id: user.id, name: user.username });
+    }
+    return this.persona.formatMany(targets);
+  }
+
   private async dispatch(
     message: Message,
     channelName: string,
@@ -529,20 +614,9 @@ The transcript is auto-generated and may garble names, company names, or jargon 
       config.daemon.contextMessages,
     );
     const latest = `${speaker}: ${message.content}`;
-    let recalled: string[] = [];
-    if (config.daemon.memory.enabled) {
-      try {
-        recalled = await this.memory.recall(
-          `${transcript}\n${latest}`,
-          config.daemon.memory.recallK,
-        );
-      } catch (err) {
-        audit("daemon.recall", "error", {
-          channel: channelName,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
+    const personas = config.daemon.persona.enabled
+      ? this.personasFor(message, speaker)
+      : [];
     const imagePaths = await collectImageFiles(message).catch(() => []);
     const ctx: ToolContext = {
       channelId: message.channelId,
@@ -562,8 +636,8 @@ The transcript is auto-generated and may garble names, company names, or jargon 
         trigger,
         transcript,
         latest,
-        memory: this.memory,
-        recalled,
+        persona: this.persona,
+        personas,
         extraTools: config.daemon.brainTools,
         inherit: config.daemon.inherit,
         imagePaths,
