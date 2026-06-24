@@ -90,16 +90,10 @@ export class Router {
       ? "dm"
       : (message.channel as TextChannel).name ?? message.channelId;
 
-    const namedInText =
-      !isDM && nameRegex(config.daemon.agentName).test(message.content);
-
     let trigger: string | null = null;
     if (isDM) trigger = "a direct message to you";
     else if (mentioned) trigger = "you were @-mentioned";
     else if (repliedToBiblo) trigger = "someone replied to a message you sent";
-    else if (namedInText)
-      trigger =
-        "someone addressed you by name (not a formal @ping). Acknowledge it — a brief reply or a reaction is plenty, or skip only if it's clearly not directed at you";
 
     if (trigger) {
       await this.dispatch(message, channelName, isDM, trigger);
@@ -131,19 +125,25 @@ export class Router {
       windowStart: now,
       countInWindow: 0,
     };
-    const { perChannelCooldownMs, maxResponsesPerChannelPerHour, minConfidence } =
-      config.daemon.ambient;
+    const { maxResponsesPerChannelPerHour, minConfidence } = config.daemon.ambient;
 
-    // Continuity: if we're in an active 1:1 with this person, we boost the gate
-    // (so genuine follow-ups land) and waive the cooldown for a snappy reply —
-    // but the gate still runs, so banter and cross-talk stay filtered.
+    // Biblo only speaks when spoken to: unprompted ambient engagement is gated
+    // entirely behind an active conversation. A conversation is opened only by a
+    // direct trigger (DM / @-mention / reply — see handle()), which records the
+    // speaker in `conversations`. So we only consider chiming in when this same
+    // person is continuing that thread within the conversation window; any other
+    // message is left alone (no classifier call, no cold ambient response).
     const convo = this.conversations.get(message.channelId);
     const inThread =
       !!convo &&
       convo.userId === message.author.id &&
       now - convo.at < config.daemon.conversationWindowMs;
 
-    if (!inThread && now - rate.lastResponseAt < perChannelCooldownMs) return;
+    if (!inThread) return;
+
+    // Within an active thread we waive the cooldown for a snappy reply and boost
+    // the gate (so genuine follow-ups land) — but the gate still runs, so banter
+    // like "lol"/"thanks" stays filtered.
     if (now - rate.windowStart > HOUR_MS) {
       rate.windowStart = now;
       rate.countInWindow = 0;
