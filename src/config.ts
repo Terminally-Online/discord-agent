@@ -45,9 +45,11 @@ export interface AppConfig {
       positiveEmojis: string[];
       negativeEmojis: string[];
     };
-    memory: {
+    persona: {
       enabled: boolean;
-      recallK: number;
+      profileIntervalMs: number;
+      minNewMessages: number;
+      maxPerRun: number;
     };
     brainTools: string[];
     conversationWindowMs: number;

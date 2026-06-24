@@ -1,7 +1,7 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { bibloSystemPrompt } from "./identity.js";
 import { buildBibloServer, type ToolContext } from "./tools.js";
-import type { MemoryStore } from "./memory.js";
+import type { PersonaStore } from "../persona.js";
 import type { VoiceManager } from "./voice.js";
 import { audit } from "../audit.js";
 
@@ -16,8 +16,8 @@ export async function respondAsBiblo(args: {
   trigger: string;
   transcript: string;
   latest: string;
-  memory: MemoryStore;
-  recalled: string[];
+  persona: PersonaStore;
+  personas: string[];
   extraTools: string[];
   inherit: {
     enabled: boolean;
@@ -27,7 +27,7 @@ export async function respondAsBiblo(args: {
   imagePaths: string[];
   voice: VoiceManager;
 }): Promise<void> {
-  const { server, allowedTools } = buildBibloServer(args.ctx, args.memory, args.voice);
+  const { server, allowedTools } = buildBibloServer(args.ctx, args.persona, args.voice);
   const system = bibloSystemPrompt({
     agentName: args.agentName,
     context: args.context,
@@ -38,21 +38,21 @@ export async function respondAsBiblo(args: {
     trigger: args.trigger,
   });
 
-  const memoryBlock = args.recalled.length
-    ? `What you remember that's relevant right now:\n${args.recalled.map((m) => `- ${m}`).join("\n")}\n\n`
+  const personaBlock = args.personas.length
+    ? `Who you're talking to (your read on them — use it to tailor how you engage, don't recite it):\n${args.personas.map((p) => `- ${p}`).join("\n")}\n\n`
     : "";
 
   const imageNote = args.imagePaths.length
     ? `\n${args.speaker} attached ${args.imagePaths.length} image(s). Use the Read tool to view each one before responding:\n${args.imagePaths.map((p) => `- ${p}`).join("\n")}\n`
     : "";
 
-  const promptText = `${memoryBlock}Recent conversation in this channel:
+  const promptText = `${personaBlock}Recent conversation in this channel:
 ${args.transcript}
 
 The message you are responding to, from ${args.speaker}:
 ${args.latest}
 ${imageNote}
-Respond as ${args.agentName}. If you learn something durable worth recalling later, save it with the remember tool. Only the reply tool reaches Discord.`;
+Respond as ${args.agentName}. If you learn something durable about WHO a person is, update their profile with the update_persona tool. Only the reply tool reaches Discord.`;
 
   const options: Parameters<typeof query>[0]["options"] = {
     model: args.model,

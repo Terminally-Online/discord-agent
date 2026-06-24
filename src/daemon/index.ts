@@ -5,7 +5,7 @@ import { loadConfig } from "../config.js";
 import { audit } from "../audit.js";
 import { Router } from "./router.js";
 import { FeedbackTracker, LearningStore } from "./learning.js";
-import { MemoryStore } from "./memory.js";
+import { PersonaStore } from "../persona.js";
 import { VoiceManager } from "./voice.js";
 
 async function main(): Promise<void> {
@@ -18,26 +18,23 @@ async function main(): Promise<void> {
     config.daemon.learning,
   );
   const feedback = new FeedbackTracker(store, config.daemon.learning);
-  const memory = new MemoryStore(
-    config.daemon.classifier.endpoint,
-    config.daemon.learning.embedModel,
-  );
+  const persona = new PersonaStore();
   const voice = new VoiceManager({
     whisperBin: config.daemon.voice.whisperBin,
     ffmpegBin: config.daemon.voice.ffmpegBin,
     model: config.daemon.voice.model,
     vocabHint: config.daemon.voice.vocabHint,
   });
-  const router = new Router(client, guild.name, store, feedback, memory, voice);
+  const router = new Router(client, guild.name, store, feedback, persona, voice);
 
   process.stderr.write(
-    `biblo daemon online as ${client.user?.tag} in ${guild.name} (learned: ${store.size()}, memories: ${memory.size()})\n`,
+    `biblo daemon online as ${client.user?.tag} in ${guild.name} (learned: ${store.size()}, personas: ${persona.size()})\n`,
   );
   audit("daemon.online", "ok", {
     bot: client.user?.tag,
     guild: guild.name,
     learnedExamples: store.size(),
-    memories: memory.size(),
+    personas: persona.size(),
   });
 
   client.on("messageCreate", (message) => {
@@ -92,6 +89,21 @@ async function main(): Promise<void> {
   });
 
   setInterval(() => feedback.sweep(Date.now()), 60_000);
+
+  // Periodic profiling pass: (re)classify individuals from their recent messages.
+  const personaCfg = config.daemon.persona;
+  if (personaCfg.enabled) {
+    setInterval(() => {
+      router.runProfiling().catch((err) =>
+        audit("persona.profile", "error", {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }, personaCfg.profileIntervalMs);
+    process.stderr.write(
+      `persona profiling on: every ${Math.round(personaCfg.profileIntervalMs / 1000)}s\n`,
+    );
+  }
 
   const init = config.daemon.initiative;
   if (init.enabled) {

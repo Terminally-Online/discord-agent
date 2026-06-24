@@ -7,7 +7,7 @@ import { listPeople, resolvePerson } from "../registry.js";
 import { assertNoBlockedMentions } from "../guards.js";
 import { audit } from "../audit.js";
 import { recentTranscript } from "./context.js";
-import type { MemoryStore } from "./memory.js";
+import type { PersonaStore } from "../persona.js";
 import type { VoiceManager } from "./voice.js";
 
 export interface ToolContext {
@@ -44,7 +44,7 @@ function ok(text: string) {
 
 export function buildBibloServer(
   ctx: ToolContext,
-  memory: MemoryStore,
+  persona: PersonaStore,
   voice: VoiceManager,
 ) {
   const replyTool = tool(
@@ -194,29 +194,42 @@ export function buildBibloServer(
     },
   );
 
-  const rememberTool = tool(
-    "remember",
-    "Save a durable fact worth recalling later — about a person, a project, a decision, a preference, or anything ongoing. Use this whenever you learn something that would make you a better teammate next time.",
+  const updatePersonaTool = tool(
+    "update_persona",
+    "Update your profile of an INDIVIDUAL teammate — who they are, not what happened. Use this when you learn something durable about a person: their role/disposition, how they communicate, what they work on. Only include the fields you're updating; blanks are ignored, so you never wipe what you already knew.",
     {
-      fact: z.string().describe("The fact to remember, stated plainly"),
-      subject: z
+      person: z.string().describe("The person's name, alias, or Discord user ID"),
+      label: z
         .string()
         .optional()
-        .describe("Who or what it's about, e.g. a person's name or a project"),
+        .describe("A concise classification of their role/disposition, e.g. 'founder', 'deep-builder', 'lurker'"),
+      commStyle: z
+        .string()
+        .optional()
+        .describe("How they communicate and how best to engage them"),
+      expertise: z
+        .string()
+        .optional()
+        .describe("What they work on, are good at, or are focused on"),
+      notes: z.string().optional().describe("Anything else durable and useful about them"),
     },
-    async ({ fact, subject }) => {
-      await memory.remember(fact, subject ?? "general", `#${ctx.channelName}`);
-      return ok("Noted.");
+    async ({ person, label, commStyle, expertise, notes }) => {
+      const match = /^\d{17,20}$/.test(person) ? null : resolvePerson(person);
+      const id = match?.id ?? person;
+      const updated = persona.merge(id, { label, commStyle, expertise, notes });
+      return ok(`Updated persona for ${match?.name ?? id}: ${updated.label || "(no label)"}.`);
     },
   );
 
-  const recallTool = tool(
-    "recall",
-    "Search your memory for what you know about a person, project, or topic.",
-    { query: z.string() },
-    async ({ query }) => {
-      const hits = await memory.recall(query, 8);
-      return ok(hits.length ? hits.join("\n") : "(nothing remembered about that yet)");
+  const getPersonaTool = tool(
+    "get_persona",
+    "Look up your profile of a specific person — what you know about who they are.",
+    { person: z.string().describe("The person's name, alias, or Discord user ID") },
+    async ({ person }) => {
+      const match = /^\d{17,20}$/.test(person) ? null : resolvePerson(person);
+      const id = match?.id ?? person;
+      const line = persona.format(id, match?.name);
+      return ok(line ?? "(no persona for that person yet)");
     },
   );
 
@@ -315,8 +328,8 @@ export function buildBibloServer(
       voiceStatusTool,
       meetingTranscriptTool,
       leaveVoiceTool,
-      rememberTool,
-      recallTool,
+      updatePersonaTool,
+      getPersonaTool,
       skipTool,
     ],
   });
@@ -334,8 +347,8 @@ export function buildBibloServer(
     "voice_status",
     "meeting_transcript",
     "leave_voice",
-    "remember",
-    "recall",
+    "update_persona",
+    "get_persona",
     "skip",
   ].map((n) => `mcp__biblo__${n}`);
 
