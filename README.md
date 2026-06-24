@@ -73,6 +73,12 @@ There's also a standalone MCP server (`dist/index.js`) exposing the Discord tool
 
 Everything personal lives in gitignored files: `.env` (token), `config.json`, `people.json`, `personas.json`, `learning.jsonl`, `watermarks.json`, logs, and `models/`. The repo ships only `*.example` templates — no secrets or server data.
 
+## Versioning
+
+Biblo can report his own version — ask him "what version are you on?" / "what's new?" and he'll reply with the version number, the date he was last updated, and what changed in the most recent update.
+
+The single source of truth is `src/version.ts`. When shipping user-visible changes, bump it **in the same PR**: update `version` (semver), `date` (release date), and `changes` (short bullets describing *this* release). The running daemon also logs the version on startup.
+
 ## License
 
 MIT — see LICENSE.
