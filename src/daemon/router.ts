@@ -159,14 +159,17 @@ export class Router {
     const situation = `${transcript}\n${latest}`;
 
     let confidence = 0;
+    let fired: string[] = [];
     try {
-      confidence = await ambientConfidence({
+      const result = await ambientConfidence({
         classifier: config.daemon.classifier,
         agentName: config.daemon.agentName,
         channelName,
         transcript,
         latest,
       });
+      confidence = result.score;
+      fired = result.fired;
     } catch (err) {
       audit("daemon.ambient_gate", "error", {
         channel: channelName,
@@ -196,6 +199,7 @@ export class Router {
     audit("daemon.ambient_gate", "ok", {
       channel: channelName,
       base: Number(confidence.toFixed(2)),
+      fired,
       adjustment: Number(adjustment.toFixed(2)),
       boost,
       neighbors,
@@ -327,13 +331,14 @@ export class Router {
     const transcript = this.voice.formatted();
     let conf = 0;
     try {
-      conf = await ambientConfidence({
+      const result = await ambientConfidence({
         classifier: config.daemon.classifier,
         agentName: config.daemon.agentName,
         channelName: "live meeting",
         transcript,
         latest: "(is there something Biblo should say right now — answer a hanging question, correct an error, surface missing info, or ask if he's lost?)",
       });
+      conf = result.score;
     } catch {
       return;
     }

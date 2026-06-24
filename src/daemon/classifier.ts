@@ -1,32 +1,75 @@
 import type { AppConfig } from "../config.js";
 
-function buildSystem(name: string): string {
-  return `You decide whether "${name}", a member of a tight-knit crew's Discord server, should jump into a conversation it was NOT addressed in. It speaks up on its own, so the bar is HIGH. Most messages do not need it. When unsure, stay SILENT.
+// The ambient gate scores whether the agent should chime into a conversation it
+// was NOT addressed in. Rather than collapse that judgment into a single opaque
+// label, the local model extracts a set of PREDICATES about the threaded
+// conversation between the parties, and a deterministic scoring function here
+// combines them. This keeps the decision legible (you can see which predicates
+// fired) and tunable (adjust one weight without disturbing the rest).
+//
+// Positive predicates are reasons to engage; negative predicates are reasons to
+// stay out. Suppressors carry heavy negative weight — but they do not hard-veto,
+// so a strong enough positive (a clear factual error, a genuinely stuck person)
+// can still override someone-talking-to-someone-else.
 
-It should NEVER interrupt people talking to each other, and NEVER chime in just because it has a witty or interesting remark. Being clever is not a reason to talk. A question one person is clearly asking ANOTHER person (even without an @) is for them to answer — stay out.
-
-Answer with exactly ONE word:
-- RESPOND — an unanswered question the group needs answered, a clear factual error worth correcting, someone stuck/asking for help, OR a genuinely useful, on-topic contribution to an OPEN discussion (a relevant fact or insight that moves it forward — the thing they're circling).
-- MAYBE — borderline; could add value but a human might take it.
-- SILENT — banter, small talk, jokes, quips, "me too", musing for its own sake, OR anyone asking a specific person something (a question directed at someone — even without an @ — is for them). Being clever is never a reason to RESPOND.
-
-The line: a sharp, on-topic ADDITION to an open conversation is good (RESPOND). A quip or musing dropped into a chat people are having with each other — especially over a question aimed at someone — is bad (SILENT).
-
-Examples:
-Conversation: "alice: lol that's wild / bob: fr fr" | Latest: "alice: anyway food time" -> SILENT
-Conversation: "alice: hey bob / bob: yo" | Latest: "alice: did the deploy go through?" -> SILENT (alice is asking bob)
-Conversation: "bob: rebuilding the parser / carol: nice" | Latest: "alice: did it go?" -> SILENT (directed at the people talking)
-Conversation: "bob: anyone know how to fix this CORS error? / (no one answers)" | Latest: "bob: still stuck??" -> RESPOND
-Conversation: "carol: deploy's at 5 / bob: cool" | Latest: "carol: wait, is that EST or PST?" -> RESPOND
-Conversation: "alice: trying to figure out why the metric looks off" | Latest: "bob: weird, mine too" -> RESPOND (open problem it can add to)
-Conversation: "bob: rust is the only good language" | Latest: "alice: hard disagree lol" -> SILENT (banter)`;
+export interface Predicates {
+  // Engage (+)
+  openQuestionUnanswered: boolean; // a question the group needs answered, hanging
+  miscommunication: boolean; // one party doesn't understand what another shared
+  factualErrorPresent: boolean; // a clear factual error worth correcting
+  someoneStuck: boolean; // someone blocked / explicitly asking for help
+  // Stay out (-)
+  questionDirectedAtSpecificPerson: boolean; // aimed at a human — for them to answer
+  banterOnly: boolean; // jokes, small talk, "me too", musing for its own sake
+  wouldRepeatOrAddNothing: boolean; // nothing new or useful to add
 }
 
-const LABEL_SCORE: Record<string, number> = {
-  RESPOND: 0.9,
-  MAYBE: 0.5,
-  SILENT: 0.05,
+const WEIGHTS: Record<keyof Predicates, number> = {
+  // Positive — the situations worth speaking up for.
+  miscommunication: 0.9,
+  openQuestionUnanswered: 0.85,
+  factualErrorPresent: 0.85,
+  someoneStuck: 0.8,
+  // Negative — heavy, but not an absolute veto.
+  banterOnly: -0.6,
+  questionDirectedAtSpecificPerson: -0.5,
+  wouldRepeatOrAddNothing: -0.3,
 };
+
+const PREDICATE_KEYS = Object.keys(WEIGHTS) as Array<keyof Predicates>;
+
+// JSON schema handed to Ollama's structured-output mode so the model is forced
+// to return exactly these booleans (no prose, no missing fields).
+const RESPONSE_SCHEMA = {
+  type: "object",
+  properties: Object.fromEntries(
+    PREDICATE_KEYS.map((k) => [k, { type: "boolean" }]),
+  ),
+  required: PREDICATE_KEYS,
+} as const;
+
+function clamp01(n: number): number {
+  return Math.max(0, Math.min(1, n));
+}
+
+function buildSystem(name: string): string {
+  return `You analyze a Discord conversation that "${name}" (a member of a tight-knit crew) was NOT addressed in, and decide what is TRUE about it. ${name} speaks up on its own only when it genuinely helps — the bar is HIGH, and most conversations do not need it.
+
+You do not decide whether to respond. You only report facts about the thread by setting each boolean. Judge the conversation as a whole, weighted toward the latest message.
+
+Engage signals (set true only when clearly true):
+- openQuestionUnanswered: a question the GROUP needs answered is hanging, with no one having answered it.
+- miscommunication: one person shared something or asked something and another person clearly did not understand it (confusion, "wait what?", "huh?", "what do you mean", talking past each other). This is where ${name} can help by drawing out the missing detail.
+- factualErrorPresent: someone stated something clearly and verifiably wrong that is worth correcting.
+- someoneStuck: someone is blocked or explicitly asking for help and isn't getting it.
+
+Stay-out signals (set true when they apply — they keep ${name} from butting in):
+- questionDirectedAtSpecificPerson: a question or statement aimed at a particular person (even without an @-mention — a question right after two people were talking is for them). Their conversation to have.
+- banterOnly: jokes, small talk, "me too", reactions, musing for its own sake. Being clever is never a reason to talk.
+- wouldRepeatOrAddNothing: anything ${name} would add is already said, or there's no substantive contribution to make.
+
+Report what is true. Multiple can be true at once.`;
+}
 
 function buildPrompt(channelName: string, transcript: string, latest: string): string {
   return `Channel: #${channelName}
@@ -34,15 +77,21 @@ Conversation:
 ${transcript}
 Latest message: ${latest}
 
-One word — RESPOND, MAYBE, or SILENT:`;
+Report the predicates as JSON.`;
 }
 
-function scoreLabel(text: string): number {
-  const upper = text.toUpperCase();
-  if (upper.includes("RESPOND")) return LABEL_SCORE.RESPOND;
-  if (upper.includes("MAYBE")) return LABEL_SCORE.MAYBE;
-  if (upper.includes("SILENT")) return LABEL_SCORE.SILENT;
-  return 0;
+function score(p: Predicates): number {
+  let s = 0;
+  for (const k of PREDICATE_KEYS) {
+    if (p[k]) s += WEIGHTS[k];
+  }
+  return clamp01(s);
+}
+
+export interface AmbientResult {
+  score: number;
+  predicates: Predicates;
+  fired: string[];
 }
 
 export async function ambientConfidence(args: {
@@ -51,7 +100,7 @@ export async function ambientConfidence(args: {
   channelName: string;
   transcript: string;
   latest: string;
-}): Promise<number> {
+}): Promise<AmbientResult> {
   const res = await fetch(`${args.classifier.endpoint}/api/generate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -60,12 +109,26 @@ export async function ambientConfidence(args: {
       system: buildSystem(args.agentName),
       prompt: buildPrompt(args.channelName, args.transcript, args.latest),
       stream: false,
-      options: { temperature: 0, num_predict: 4 },
+      format: RESPONSE_SCHEMA,
+      options: { temperature: 0 },
     }),
   });
   if (!res.ok) {
     throw new Error(`ollama classifier ${res.status}: ${await res.text()}`);
   }
   const data = (await res.json()) as { response?: string };
-  return scoreLabel(data.response ?? "");
+
+  let raw: Partial<Record<keyof Predicates, unknown>> = {};
+  try {
+    raw = JSON.parse(data.response ?? "{}") as typeof raw;
+  } catch {
+    // Malformed output → no predicates → score 0 (fail closed, stay silent).
+  }
+
+  const predicates = Object.fromEntries(
+    PREDICATE_KEYS.map((k) => [k, raw[k] === true]),
+  ) as unknown as Predicates;
+
+  const fired = PREDICATE_KEYS.filter((k) => predicates[k]);
+  return { score: score(predicates), predicates, fired };
 }
