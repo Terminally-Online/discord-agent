@@ -171,14 +171,17 @@ export class Router {
     const situation = `${transcript}\n${latest}`;
 
     let confidence = 0;
+    let fired: string[] = [];
     try {
-      confidence = await ambientConfidence({
+      const result = await ambientConfidence({
         classifier: config.daemon.classifier,
         agentName: config.daemon.agentName,
         channelName,
         transcript,
         latest,
       });
+      confidence = result.score;
+      fired = result.fired;
     } catch (err) {
       audit("daemon.ambient_gate", "error", {
         channel: channelName,
@@ -208,6 +211,7 @@ export class Router {
     audit("daemon.ambient_gate", "ok", {
       channel: channelName,
       base: Number(confidence.toFixed(2)),
+      fired,
       adjustment: Number(adjustment.toFixed(2)),
       boost,
       neighbors,
@@ -339,13 +343,20 @@ export class Router {
     const transcript = this.voice.formatted();
     let conf = 0;
     try {
-      conf = await ambientConfidence({
+      // The gate now extracts predicates about the conversation between the
+      // parties. For a live meeting we want it to judge the transcript itself —
+      // passing a synthetic "should Biblo speak?" line as the latest message
+      // would read as a question directed at Biblo and trip the
+      // questionDirectedAtSpecificPerson suppressor, silencing real chimes.
+      const lastLine = transcript.split("\n").filter(Boolean).pop() ?? "";
+      const result = await ambientConfidence({
         classifier: config.daemon.classifier,
         agentName: config.daemon.agentName,
         channelName: "live meeting",
         transcript,
-        latest: "(is there something Biblo should say right now — answer a hanging question, correct an error, surface missing info, or ask if he's lost?)",
+        latest: lastLine,
       });
+      conf = result.score;
     } catch {
       return;
     }
