@@ -1,5 +1,27 @@
 import { readFileSync } from "node:fs";
-import { CONFIG_PATH, ENV_PATH } from "./paths.js";
+import { CONFIG_PATH, CONFIG_DEFAULTS_PATH, ENV_PATH } from "./paths.js";
+
+type Json = Record<string, unknown>;
+
+function isPlainObject(value: unknown): value is Json {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function deepMerge(defaults: Json, overrides: Json): Json {
+  const out: Json = { ...defaults };
+  for (const [key, value] of Object.entries(overrides)) {
+    const base = out[key];
+    out[key] =
+      isPlainObject(base) && isPlainObject(value)
+        ? deepMerge(base, value)
+        : value;
+  }
+  return out;
+}
 
 export interface AppConfig {
   channels: {
@@ -107,8 +129,9 @@ function loadEnv(): void {
 loadEnv();
 
 export function loadConfig(): AppConfig {
-  const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as AppConfig;
-  return raw;
+  const defaults = JSON.parse(readFileSync(CONFIG_DEFAULTS_PATH, "utf8")) as Json;
+  const overrides = JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as Json;
+  return deepMerge(defaults, overrides) as unknown as AppConfig;
 }
 
 export function requireEnv(name: string): string {
