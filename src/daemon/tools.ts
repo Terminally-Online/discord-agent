@@ -8,6 +8,7 @@ import { assertNoBlockedMentions } from "../guards.js";
 import { audit } from "../audit.js";
 import { recentTranscript } from "./context.js";
 import type { PersonaStore } from "../persona.js";
+import { formatVersion } from "../version.js";
 import type { VoiceManager } from "./voice.js";
 
 export interface ToolContext {
@@ -302,6 +303,13 @@ export function buildBibloServer(
     },
   );
 
+  const versionTool = tool(
+    "version",
+    "Get your own version info — the version number, the date you were last updated, and what changed in your most recent update. Call this when someone asks what version you're on, when you were last updated, or what's new.",
+    {},
+    async () => ok(formatVersion()),
+  );
+
   const skipTool = tool(
     "skip",
     "Decide not to respond. Call this when you genuinely have nothing worth adding.",
@@ -330,6 +338,7 @@ export function buildBibloServer(
       leaveVoiceTool,
       updatePersonaTool,
       getPersonaTool,
+      versionTool,
       skipTool,
     ],
   });
@@ -349,6 +358,7 @@ export function buildBibloServer(
     "leave_voice",
     "update_persona",
     "get_persona",
+    "version",
     "skip",
   ].map((n) => `mcp__biblo__${n}`);
 

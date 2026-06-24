@@ -6,6 +6,7 @@ import { audit } from "../audit.js";
 import { Router } from "./router.js";
 import { FeedbackTracker, LearningStore } from "./learning.js";
 import { PersonaStore } from "../persona.js";
+import { versionTag } from "../version.js";
 import { VoiceManager } from "./voice.js";
 
 async function main(): Promise<void> {
@@ -28,11 +29,12 @@ async function main(): Promise<void> {
   const router = new Router(client, guild.name, store, feedback, persona, voice);
 
   process.stderr.write(
-    `biblo daemon online as ${client.user?.tag} in ${guild.name} (learned: ${store.size()}, personas: ${persona.size()})\n`,
+    `biblo daemon online ${versionTag()} as ${client.user?.tag} in ${guild.name} (learned: ${store.size()}, personas: ${persona.size()})\n`,
   );
   audit("daemon.online", "ok", {
     bot: client.user?.tag,
     guild: guild.name,
+    version: versionTag(),
     learnedExamples: store.size(),
     personas: persona.size(),
   });
