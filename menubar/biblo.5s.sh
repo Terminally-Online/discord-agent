@@ -17,5 +17,12 @@ else
   DOT="🔴"
 fi
 
-# Only the dot, and the dot itself is the toggle button — no dropdown.
-echo "$DOT | bash=\"$CTL\" param1=\"toggle\" terminal=false refresh=true"
+if [ -n "$PID" ]; then STATE="running (pid $PID)"; ACTION="Stop"; else STATE="stopped"; ACTION="Start"; fi
+
+echo "$DOT"
+echo "---"
+echo "daemon: $STATE"
+echo "ollama: $OLLAMA"
+echo "---"
+echo "$ACTION | bash=\"$CTL\" param1=\"toggle\" terminal=false refresh=true"
+echo "Refresh | refresh=true"

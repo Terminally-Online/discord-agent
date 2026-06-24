@@ -30,7 +30,8 @@
     "ambient": {
       "perChannelCooldownMs": 6000,
       "maxResponsesPerChannelPerHour": 100,
-      "minConfidence": 0.75
+      "minConfidence": 0.75,
+      "continuityBoost": 0.4
     },
     "learning": {
       "enabled": true,
@@ -46,7 +47,7 @@
       "recallK": 6
     },
     "brainTools": ["WebSearch", "WebFetch", "Read"],
-    "conversationWindowMs": 300000,
+    "conversationWindowMs": 180000,
     "inherit": {
       "enabled": true,
       "settingSources": ["user", "project", "local"],

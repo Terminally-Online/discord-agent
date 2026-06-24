@@ -34,6 +34,7 @@ export interface AppConfig {
       perChannelCooldownMs: number;
       maxResponsesPerChannelPerHour: number;
       minConfidence: number;
+      continuityBoost: number;
     };
     learning: {
       enabled: boolean;

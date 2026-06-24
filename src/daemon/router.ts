@@ -19,6 +19,7 @@ interface ChannelRate {
 }
 
 const HOUR_MS = 3_600_000;
+const EMPTY_CONFIRM_MS = 5_000;
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
@@ -69,6 +70,14 @@ export class Router {
       this.feedback.resolveByReply(refId).catch(() => {});
     }
 
+    // If someone OTHER than the person we were in a 1:1 with speaks, the thread
+    // is no longer a back-and-forth with us — drop the continuity boost so we
+    // don't keep butting into their conversation.
+    const convo = this.conversations.get(message.channelId);
+    if (convo && convo.userId !== message.author.id) {
+      this.conversations.delete(message.channelId);
+    }
+
     const config = loadConfig();
     const isDM = message.channel.type === ChannelType.DM;
     const mentioned = this.client.user
@@ -91,20 +100,6 @@ export class Router {
     else if (namedInText)
       trigger =
         "someone addressed you by name (not a formal @ping). Acknowledge it — a brief reply or a reaction is plenty, or skip only if it's clearly not directed at you";
-
-    // Conversation continuity: if you just responded to this person here, their
-    // follow-up continues the thread even without an @ or their naming you.
-    if (!trigger && !isDM) {
-      const convo = this.conversations.get(message.channelId);
-      if (
-        convo &&
-        convo.userId === message.author.id &&
-        now - convo.at < config.daemon.conversationWindowMs
-      ) {
-        trigger =
-          "you're mid-conversation with this person — this is their follow-up to what you were just discussing. Stay in it and respond (or react/skip if it's genuinely just an aside, e.g. them talking to someone else).";
-      }
-    }
 
     if (trigger) {
       await this.dispatch(message, channelName, isDM, trigger);
@@ -139,7 +134,16 @@ export class Router {
     const { perChannelCooldownMs, maxResponsesPerChannelPerHour, minConfidence } =
       config.daemon.ambient;
 
-    if (now - rate.lastResponseAt < perChannelCooldownMs) return;
+    // Continuity: if we're in an active 1:1 with this person, we boost the gate
+    // (so genuine follow-ups land) and waive the cooldown for a snappy reply —
+    // but the gate still runs, so banter and cross-talk stay filtered.
+    const convo = this.conversations.get(message.channelId);
+    const inThread =
+      !!convo &&
+      convo.userId === message.author.id &&
+      now - convo.at < config.daemon.conversationWindowMs;
+
+    if (!inThread && now - rate.lastResponseAt < perChannelCooldownMs) return;
     if (now - rate.windowStart > HOUR_MS) {
       rate.windowStart = now;
       rate.countInWindow = 0;
@@ -187,11 +191,13 @@ export class Router {
       }
     }
 
-    const finalScore = clamp01(confidence + adjustment);
+    const boost = inThread ? config.daemon.ambient.continuityBoost : 0;
+    const finalScore = clamp01(confidence + adjustment + boost);
     audit("daemon.ambient_gate", "ok", {
       channel: channelName,
       base: Number(confidence.toFixed(2)),
       adjustment: Number(adjustment.toFixed(2)),
+      boost,
       neighbors,
       final: Number(finalScore.toFixed(2)),
       threshold: minConfidence,
@@ -266,6 +272,17 @@ export class Router {
     }
   }
 
+  private async humanCountInVoice(vcId: string): Promise<number> {
+    const guild = await getGuild();
+    let count = 0;
+    for (const state of guild.voiceStates.cache.values()) {
+      if (state.channelId !== vcId) continue;
+      const isBot = state.member?.user.bot ?? state.id === this.client.user?.id;
+      if (!isBot) count++;
+    }
+    return count;
+  }
+
   private async checkEmptyAndWrap(): Promise<void> {
     if (!this.voice.isActive() || this.wrapping) return;
     const vcId = this.voice.voiceChannelId();
@@ -276,8 +293,16 @@ export class Router {
         guild.channels.cache.get(vcId) ??
         (await guild.channels.fetch(vcId).catch(() => null));
       if (!ch || !ch.isVoiceBased()) return;
-      if (ch.members.filter((m) => !m.user.bot).size > 0) return;
+      if ((await this.humanCountInVoice(vcId)) > 0) return;
+
       this.wrapping = true;
+      await new Promise((r) => setTimeout(r, EMPTY_CONFIRM_MS));
+      if (!this.voice.isActive() || this.voice.voiceChannelId() !== vcId) return;
+      if ((await this.humanCountInVoice(vcId)) > 0) {
+        audit("voice.autowrap", "ok", { skipped: "transient_empty" });
+        return;
+      }
+
       const origin = this.voice.originTextChannelId();
       const vcName = ch.name;
       const transcript = await this.voice.leave();
