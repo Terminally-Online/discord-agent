@@ -42,9 +42,11 @@
       "positiveEmojis": ["👍", "🔥", "❤️", "😂", "💯", "🙏", "✅", "🫡", "👏", "😮", "🙌"],
       "negativeEmojis": ["👎", "🙄", "😒", "🤐", "🚫", "💤", "🥱"]
     },
-    "memory": {
+    "persona": {
       "enabled": true,
-      "recallK": 6
+      "profileIntervalMs": 1800000,
+      "minNewMessages": 8,
+      "maxPerRun": 5
     },
     "brainTools": ["WebSearch", "WebFetch", "Read"],
     "conversationWindowMs": 180000,

@@ -1,0 +1,12 @@
+{
+  "personas": [
+    {
+      "id": "111111111111111111",
+      "label": "founder",
+      "commStyle": "terse, dry humor, no fluff",
+      "expertise": "product direction, solver/optimization",
+      "notes": "prefers being pinged directly for decisions",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ]
+}
