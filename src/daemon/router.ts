@@ -343,12 +343,18 @@ export class Router {
     const transcript = this.voice.formatted();
     let conf = 0;
     try {
+      // The gate now extracts predicates about the conversation between the
+      // parties. For a live meeting we want it to judge the transcript itself —
+      // passing a synthetic "should Biblo speak?" line as the latest message
+      // would read as a question directed at Biblo and trip the
+      // questionDirectedAtSpecificPerson suppressor, silencing real chimes.
+      const lastLine = transcript.split("\n").filter(Boolean).pop() ?? "";
       const result = await ambientConfidence({
         classifier: config.daemon.classifier,
         agentName: config.daemon.agentName,
         channelName: "live meeting",
         transcript,
-        latest: "(is there something Biblo should say right now — answer a hanging question, correct an error, surface missing info, or ask if he's lost?)",
+        latest: lastLine,
       });
       conf = result.score;
     } catch {
