@@ -64,6 +64,7 @@ export interface AppConfig {
       k: number;
       alpha: number;
       outcomeWindowMs: number;
+      deleteWindowMs: number;
       positiveEmojis: string[];
       negativeEmojis: string[];
     };

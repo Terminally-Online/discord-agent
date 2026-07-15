@@ -68,6 +68,24 @@ async function main(): Promise<void> {
     },
   );
 
+  client.on("messageDelete", (message) => {
+    feedback.resolveByDelete(message.id).catch((err) => {
+      audit("daemon.delete", "error", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  });
+
+  client.on("messageDeleteBulk", (messages) => {
+    for (const id of messages.keys()) {
+      feedback.resolveByDelete(id).catch((err) => {
+        audit("daemon.delete", "error", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
+  });
+
   client.on("voiceStateUpdate", () => {
     router.onVoiceState().catch((err) =>
       audit("voice.event", "error", {

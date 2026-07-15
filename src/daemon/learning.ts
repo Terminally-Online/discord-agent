@@ -102,9 +102,17 @@ interface Pending {
   ts: number;
 }
 
+// Ceiling on tracked deletable messages, independent of the time window, so a
+// misconfigured window or a very chatty deployment can't grow the map forever.
+const MAX_DELETABLE = 1000;
+
 export class FeedbackTracker {
   private readonly awaiting = new Map<string, Pending>();
   private readonly pending = new Map<string, Pending>();
+  // Kept separate from `pending`: deletions arrive on cleanup passes hours
+  // later, long after the reaction window closed, and must still count even if
+  // a reaction or reply already resolved the message.
+  private readonly deletable = new Map<string, Pending>();
 
   constructor(
     private readonly store: LearningStore,
@@ -123,6 +131,11 @@ export class FeedbackTracker {
       return;
     }
     this.pending.set(messageId, { text: a.text, ts: now });
+    this.deletable.set(messageId, { text: a.text, ts: now });
+    if (this.deletable.size > MAX_DELETABLE) {
+      const oldest = this.deletable.keys().next().value;
+      if (oldest !== undefined) this.deletable.delete(oldest);
+    }
     this.awaiting.delete(channelId);
   }
 
@@ -148,9 +161,23 @@ export class FeedbackTracker {
     await this.store.addExample(p.text, 0.6);
   }
 
+  // Someone deleting one of Biblo's ambient messages is the strongest
+  // disapproval signal there is, stronger than any emoji.
+  async resolveByDelete(messageId: string): Promise<void> {
+    const p = this.deletable.get(messageId);
+    if (!p) return;
+    this.deletable.delete(messageId);
+    this.pending.delete(messageId);
+    await this.store.addExample(p.text, -1);
+    audit("learning.delete", "ok", { messageId });
+  }
+
   sweep(now: number): void {
     for (const [id, p] of this.pending) {
       if (now - p.ts > this.cfg.outcomeWindowMs) this.pending.delete(id);
+    }
+    for (const [id, p] of this.deletable) {
+      if (now - p.ts > this.cfg.deleteWindowMs) this.deletable.delete(id);
     }
     for (const [ch, a] of this.awaiting) {
       if (now - a.ts > 30_000) this.awaiting.delete(ch);
