@@ -28,16 +28,16 @@
     "contextMessages": 18,
     "ambientChannels": ["*"],
     "ambient": {
-      "perChannelCooldownMs": 6000,
-      "maxResponsesPerChannelPerHour": 100,
-      "minConfidence": 0.75,
-      "continuityBoost": 0.4
+      "perChannelCooldownMs": 60000,
+      "maxResponsesPerChannelPerHour": 6,
+      "minConfidence": 0.85,
+      "continuityBoost": 0.15
     },
     "learning": {
       "enabled": true,
       "embedModel": "nomic-embed-text",
       "k": 8,
-      "alpha": 0.25,
+      "alpha": 0.1,
       "outcomeWindowMs": 300000,
       "deleteWindowMs": 86400000,
       "positiveEmojis": ["👍", "🔥", "❤️", "😂", "💯", "🙏", "✅", "🫡", "👏", "😮", "🙌"],
@@ -58,9 +58,9 @@
     },
     "initiative": {
       "enabled": true,
-      "intervalMs": 240000,
-      "freshnessWindowMs": 1800000,
-      "maxPerSweep": 3
+      "intervalMs": 900000,
+      "freshnessWindowMs": 300000,
+      "maxPerSweep": 1
     },
     "voice": {
       "whisperBin": "/opt/homebrew/bin/whisper-cli",

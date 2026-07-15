@@ -8,9 +8,10 @@ import type { AppConfig } from "../config.js";
 // fired) and tunable (adjust one weight without disturbing the rest).
 //
 // Positive predicates are reasons to engage; negative predicates are reasons to
-// stay out. Suppressors carry heavy negative weight — but they do not hard-veto,
-// so a strong enough positive (a clear factual error, a genuinely stuck person)
-// can still override someone-talking-to-someone-else.
+// stay out. Every positive weight sits exactly at the default gate threshold
+// (ambient.minConfidence 0.85) or above, so the resting policy is: one clear
+// reason to speak and nothing against it. Suppressors do not hard-veto, but
+// once one fires, overriding it takes at least two distinct reasons to speak.
 
 export interface Predicates {
   // Engage (+)
@@ -29,7 +30,7 @@ const WEIGHTS: Record<keyof Predicates, number> = {
   miscommunication: 0.9,
   openQuestionUnanswered: 0.85,
   factualErrorPresent: 0.85,
-  someoneStuck: 0.8,
+  someoneStuck: 0.85,
   // Negative — heavy, but not an absolute veto.
   banterOnly: -0.6,
   questionDirectedAtSpecificPerson: -0.5,
