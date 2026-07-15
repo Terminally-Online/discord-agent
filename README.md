@@ -14,7 +14,7 @@ Two layers:
 Features:
 - **Triggers**: @mention, reply, DM, being named, conversation continuity (follow-ups keep reaching it), and a conservative **ambient** gate for unprompted-but-helpful chimes.
 - **Personas** — builds and keeps a profile of each *individual* teammate (a classification, their communication style, expertise/focus, and notes), not a log of events. It updates profiles in-conversation and via a periodic local-model profiling pass, and tailors how it engages each person.
-- **Self-learning** — reactions on its messages (👍/👎) tune *when* it chimes in.
+- **Self-learning** — reactions on its messages (👍/👎) tune *when* it chimes in, and deleting one of its unprompted messages teaches it a strong "not here".
 - **Web** — search + URL reading.
 - **Vision** — reads attached screenshots/images.
 - **Initiative** — catches up on messages it missed while offline; surfaces hanging questions.

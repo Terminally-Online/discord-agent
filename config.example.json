@@ -39,6 +39,7 @@
       "k": 8,
       "alpha": 0.25,
       "outcomeWindowMs": 300000,
+      "deleteWindowMs": 86400000,
       "positiveEmojis": ["👍", "🔥", "❤️", "😂", "💯", "🙏", "✅", "🫡", "👏", "😮", "🙌"],
       "negativeEmojis": ["👎", "🙄", "😒", "🤐", "🚫", "💤", "🥱"]
     },
